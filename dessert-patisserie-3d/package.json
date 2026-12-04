@@ -5,7 +5,10 @@
   "private": true,
   "scripts": {
     "start": "python3 -m http.server 8080 --bind 0.0.0.0",
-    "test": "node tools/smoke.mjs && node tools/playthrough.mjs && node tools/service.mjs"
+    "build": "node tools/build-standalone.mjs",
+    "test": "npm run test:source && npm run test:standalone",
+    "test:source": "node tools/smoke.mjs && node tools/playthrough.mjs && node tools/service.mjs",
+    "test:standalone": "node tools/build-standalone.mjs && node tools/verify-standalone.mjs && node tools/check-minified.mjs"
   },
   "dependencies": {
     "three": "0.170.0"
@@ -18,5 +21,8 @@
     "first-person",
     "cooking",
     "dessert"
-  ]
+  ],
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
 }

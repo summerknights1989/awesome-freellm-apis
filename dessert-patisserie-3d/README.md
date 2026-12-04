@@ -8,8 +8,14 @@ them on the pass, and serve the guests at the counter before their patience runs
 Everything — the kitchen, the appliances, the food, the guests, the sound effects and the
 background music — is generated procedurally in code. No image, model or audio assets.
 
-**[▶ Play it live](https://summerknights1989.github.io/awesome-freellm-apis/dessert-patisserie-3d/)** ·
-open `index.html` through any static server and click **Begin Service**.
+Play it two ways:
+
+- **Single file** — `npm run build` produces **`MaisonSucre.html`** (~634 KB): the whole
+  game, three.js included, inlined into one document. Double-click it; it runs straight
+  from `file://` with no server and no network.
+- **Dev build** — `npm start` serves the multi-file source at `http://localhost:8080`.
+
+Either way, click **Begin Service**.
 
 ---
 
@@ -115,6 +121,7 @@ espresso pooling around vanilla gelato.
 
 ```
 dessert-patisserie-3d/
+├── MaisonSucre.html      ← the single-file build (generated, gitignored)
 ├── index.html            markup + all HUD/menu screens
 ├── css/style.css         pâtisserie UI theme
 ├── vendor/three.module.js  three.js r170 (vendored — no CDN at runtime)
@@ -125,17 +132,32 @@ dessert-patisserie-3d/
 │   ├── patrons.js        stylised guests: walk-in, orders, patience, reactions
 │   ├── recipes.js        ingredients, appliances, recipes, the 10 dishes
 │   └── audio.js          procedural WebAudio SFX + ambient café waltz
-└── tools/                headless test harnesses (no browser required)
+└── tools/
+    ├── build-standalone.mjs     inlines everything into one HTML file
+    ├── verify-standalone.mjs    structural + live-boot check of that file
+    ├── check-minified.mjs       runs the minified bundle's logic headlessly
+    ├── minified-entry.mjs       the cook-and-serve driver it bundles
+    ├── _dom-banner.js           minimal DOM injected before the bundle evaluates
+    ├── smoke.mjs                scene build, reachability, recipe-graph audit
+    ├── playthrough.mjs          cooks all 10 dishes, service & progression rules
+    └── service.mjs              crosshair raycast coverage + rush-service leak check
 ```
 
 ### Run it
 
 ```bash
-npm start          # static server on http://0.0.0.0:8080
+npm run build      # → MaisonSucre.html, the entire game in ONE file
+npm start          # or serve the multi-file source on http://0.0.0.0:8080
 ```
 
-Any static file server works (`python3 -m http.server`, `npx serve`, …) — ES modules
-need `http://`, not `file://`.
+The **single-file build** is the easy way to play or share: `tools/build-standalone.mjs`
+inlines `css/style.css` into a `<style>` tag and uses esbuild to bundle all six game
+modules **plus three.js** into one minified IIFE inside a `<script>` tag. Because nothing
+is left as an ES-module import, the result opens directly from disk — unlike the
+multi-file source, which needs `http://` (`python3 -m http.server`, `npx serve`, …).
+
+`MaisonSucre.html` is a generated artifact, so it is gitignored; `npm run build`
+regenerates it in about a quarter of a second.
 
 ### Test it
 
@@ -143,7 +165,8 @@ need `http://`, not `file://`.
 npm test
 ```
 
-Three headless suites drive the real game code against a stubbed DOM/canvas:
+Six headless suites drive the real game code against a stubbed DOM/canvas — three for the
+source, three for the shipped single-file artifact:
 
 - **`smoke.mjs`** — builds the kitchen, counts geometry, checks every station's output
   anchor, and proves all 12 ingredient jars and all 10 stations are physically reachable
@@ -155,6 +178,20 @@ Three headless suites drive the real game code against a stubbed DOM/canvas:
   actually lands on each station, each jar and each of the five guest seats, then runs a
   six-guest rush service through the full frame loop and asserts no scene-graph or DOM
   leaks.
+
+and for the built artifact (`npm run test:standalone`):
+
+- **`build-standalone.mjs`** — produces `MaisonSucre.html`, refusing to ship if any module
+  syntax survives bundling or a literal `</script` / `</style` would truncate the inline tag.
+- **`verify-standalone.mjs`** — checks the shipped file: exactly one inline `<style>` and
+  one `<script>`, no external or CDN references left, the extracted bundle passes
+  `node --check`, all 59 DOM ids the game needs are both declared and present as literals,
+  all ten dessert names survived, no mojibake — then actually **executes** the bundle under a
+  stubbed DOM and confirms it boots through `DOMContentLoaded` to the only thing a headless
+  environment cannot provide, WebGL.
+- **`check-minified.mjs`** — the important one. Re-bundles the game with the *same* minify
+  settings and runs a full ten-dessert cook-and-serve against the **minified** three.js and
+  game logic, so a minifier-specific break cannot ship.
 
 The recipe graph is also audited for ambiguity: no two recipes on the same appliance may
 share an input set, and no partial combination may be a strict subset of another, so a

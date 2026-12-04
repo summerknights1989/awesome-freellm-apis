@@ -23,6 +23,23 @@ if (!existsSync(FILE)) {
 }
 const html = readFileSync(FILE, 'utf8');
 
+// The artifact is committed to the repo, so a stale copy is a real defect: fail
+// loudly if the checked-in file no longer matches a fresh build of the sources.
+if (process.env.SKIP_STALE_CHECK !== '1') {
+  try {
+    execFileSync(process.execPath, [join(ROOT, 'tools/build-standalone.mjs')], { stdio: 'pipe' });
+    if (readFileSync(FILE, 'utf8') !== html) {
+      console.error('\n✘ the committed MaisonSucre.html is STALE — it does not match a fresh build.');
+      console.error('  Run `npm run build` and commit the result.');
+      process.exit(1);
+    }
+    console.log('› committed artifact matches a fresh build (not stale)');
+  } catch (e) {
+    console.error('✘ could not rebuild to check staleness: ' + String(e.stderr || e.message).slice(0, 400));
+    process.exit(1);
+  }
+}
+
 console.log('\n=== 1. Structure ===');
 console.log(`  file size: ${(html.length / 1024).toFixed(1)} KB`);
 

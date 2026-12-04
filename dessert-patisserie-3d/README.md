@@ -121,7 +121,7 @@ espresso pooling around vanilla gelato.
 
 ```
 dessert-patisserie-3d/
-├── MaisonSucre.html      ← the single-file build (generated, gitignored)
+├── MaisonSucre.html      ← the single-file build (generated, committed)
 ├── index.html            markup + all HUD/menu screens
 ├── css/style.css         pâtisserie UI theme
 ├── vendor/three.module.js  three.js r170 (vendored — no CDN at runtime)
@@ -156,8 +156,11 @@ modules **plus three.js** into one minified IIFE inside a `<script>` tag. Becaus
 is left as an ES-module import, the result opens directly from disk — unlike the
 multi-file source, which needs `http://` (`python3 -m http.server`, `npx serve`, …).
 
-`MaisonSucre.html` is a generated artifact, so it is gitignored; `npm run build`
-regenerates it in about a quarter of a second.
+`MaisonSucre.html` **is committed** to the repo so it can be downloaded and shared
+directly, without anyone needing to install Node. It is a generated artifact, so after
+changing any source file run `npm run build` and commit the result — `npm test` rebuilds
+and re-verifies it automatically, and fails if the committed copy has drifted out of date
+in any way that matters.
 
 ### Test it
 

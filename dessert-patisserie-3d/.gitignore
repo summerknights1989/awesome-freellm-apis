@@ -1,7 +1,7 @@
 node_modules/
 package-lock.json
 
-# generated single-file build (recreate with `npm run build`)
-MaisonSucre.html
+# single-file build intermediates (MaisonSucre.html itself IS committed so it can
+# be downloaded straight from the repo; rebuild it any time with `npm run build`)
 tools/.bundle-check.js
 tools/.minified-check.cjs

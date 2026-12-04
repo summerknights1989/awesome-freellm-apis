@@ -1,0 +1,22 @@
+{
+  "name": "dessert-patisserie-3d",
+  "version": "1.0.0",
+  "description": "Maison Sucre \u2014 a first-person 3D HTML5 dessert patisserie & service game built on three.js",
+  "private": true,
+  "scripts": {
+    "start": "python3 -m http.server 8080 --bind 0.0.0.0",
+    "test": "node tools/smoke.mjs && node tools/playthrough.mjs && node tools/service.mjs"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "keywords": [
+    "three.js",
+    "game",
+    "html5",
+    "3d",
+    "first-person",
+    "cooking",
+    "dessert"
+  ]
+}

@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1a1112">
+<title>Maison Sucre — 3D Patisserie · First-Person Dessert Kitchen</title>
+<meta name="description" content="A first-person 3D HTML5 dessert-serving game. Cook ten signature pâtisseries across a full appliance kitchen and serve your guests.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,800;1,600&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍰</text></svg>">
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+
+<!-- ============================== HUD ============================== -->
+<div id="hud" class="hidden">
+
+  <div id="vignette"></div>
+
+  <!-- top bar -->
+  <header id="topbar">
+    <div class="tb-group">
+      <div class="tb-chip money"><span class="tb-ico">💰</span><span id="money">€0</span></div>
+      <div class="tb-chip"><span class="tb-ico">📅</span><span id="dayNum">Day 1</span></div>
+      <div class="tb-chip clock">
+        <span class="tb-ico">⏱️</span><span id="clock">2:50</span>
+        <div id="clockBar"><i id="clockFill"></i></div>
+      </div>
+      <div class="tb-chip"><span class="tb-ico">⭐</span><span id="repStars" class="stars good">★★★★☆</span></div>
+    </div>
+    <div class="tb-group right">
+      <button class="tb-btn panel-toggle" id="btnOrders" title="Order tickets">🧾<b id="btnOrdersBadge">0</b></button>
+      <button class="tb-btn panel-toggle" id="btnGuide" title="Recipe guide">👨‍🍳</button>
+      <button class="tb-btn" id="btnHudBook" title="Recipe book (Tab)">📖 <span>Recipes</span></button>
+      <button class="tb-btn" id="btnHudMute" title="Mute (M)">🔊</button>
+      <button class="tb-btn" id="btnHudPause" title="Pause (Esc)">⏸</button>
+    </div>
+  </header>
+
+  <!-- order tickets -->
+  <aside id="ordersPanel">
+    <div class="panel-title"><span>🧾 Order Tickets</span><b id="ordersCount">0</b></div>
+    <div id="ordersList"><div class="orders-empty">No guests waiting — enjoy the calm 🌿</div></div>
+  </aside>
+
+  <!-- recipe guide for the tracked order -->
+  <aside id="guidePanel">
+    <div class="panel-title"><span>👨‍🍳 Recipe Guide</span><small>F to track</small></div>
+    <div id="guideTitle">—</div>
+    <ol id="guideSteps"></ol>
+  </aside>
+
+  <!-- crosshair -->
+  <div id="crosshair" class="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+
+  <!-- interaction prompt -->
+  <div id="prompt">
+    <div id="promptKey">E</div>
+    <div class="prompt-body">
+      <div id="promptText">—</div>
+      <div id="promptSub">—</div>
+    </div>
+  </div>
+
+  <!-- held item -->
+  <div id="heldCard">
+    <div id="heldIcon">🍽️</div>
+    <div class="hc-body">
+      <div id="heldName">—</div>
+      <div id="heldKind">—</div>
+    </div>
+  </div>
+
+  <!-- toasts -->
+  <div id="toasts"></div>
+
+  <!-- day banner -->
+  <div id="dayBanner" class="hidden">
+    <div id="dayBannerText">Day 1</div>
+    <div id="dayBannerMenu">🍓 🍮</div>
+  </div>
+
+  <div id="lockHint" class="hidden">🖱️ Click to capture the mouse</div>
+
+  <!-- touch controls (shown only on coarse-pointer devices) -->
+  <div id="touchUI" class="hidden">
+    <div id="stick"><div id="knob"></div></div>
+
+    <div id="rackPad">
+      <button class="rbtn" data-slot="0"><b>1</b></button>
+      <button class="rbtn" data-slot="1"><b>2</b></button>
+      <button class="rbtn" data-slot="2"><b>3</b></button>
+      <span class="rack-label">rack</span>
+    </div>
+
+    <div id="actionPad">
+      <div class="tside">
+        <button class="tbtn sm" id="btnTrack">🎯<span>Track</span></button>
+        <button class="tbtn sm" id="btnDrop">↩️<span>Drop</span></button>
+        <button class="tbtn sm" id="btnRun">🏃<span>Run</span></button>
+      </div>
+      <button class="tbtn big" id="btnAction"><b id="btnActionKey">E</b><span id="btnActionLabel">Use</span></button>
+    </div>
+  </div>
+
+  <div id="controlsHint">
+    <span><b>WASD</b> move</span><span><b>Shift</b> run</span><span><b>Mouse</b> look</span>
+    <span><b>E</b> use</span><span><b>Q</b> drop</span><span><b>F</b> track order</span><span><b>Tab</b> recipes</span>
+  </div>
+</div>
+
+<!-- ============================== START ============================== -->
+<div id="startScreen" class="overlay">
+  <div class="menu-card start-card">
+    <div class="brand">
+      <div class="brand-mark">🍰</div>
+      <div>
+        <h1>Maison Sucre</h1>
+        <p class="brand-sub">A first-person 3D pâtisserie &amp; service game</p>
+      </div>
+    </div>
+
+    <div class="start-grid">
+      <div class="start-col">
+        <h3>🔔 How service works</h3>
+        <ol class="howto">
+          <li>Guests arrive at the counter with an <b>order ticket</b> and a patience meter.</li>
+          <li>Grab ingredients from the <b>pantry shelves</b> on the left.</li>
+          <li>Work them through the appliances — <b>mixer, oven, stove, griddle, chiller, espresso, whipper, torch</b>.</li>
+          <li>Park half-finished components on the <b>mise-en-place rack</b> on the island to juggle several orders at once.</li>
+          <li>Assemble the finished dessert on the <b>plating &amp; pass counter</b>.</li>
+          <li>Look at the guest and press <b>E</b> to serve before their patience runs out.</li>
+        </ol>
+        <h3>🎮 Controls <span id="ctlMode" class="ctl-mode">keyboard &amp; mouse</span></h3>
+        <div class="keys" id="keysDesktop">
+          <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</div>
+          <div><kbd>Shift</kbd> Run</div>
+          <div><kbd>Mouse</kbd> Look around</div>
+          <div><kbd>E</kbd> / <kbd>Click</kbd> Take · Add · Collect · Serve</div>
+          <div><kbd>Q</kbd> / <kbd>Right-click</kbd> Put down · Empty a station</div>
+          <div><kbd>F</kbd> Track the order you are looking at</div>
+          <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Take a rack slot</div>
+          <div><kbd>Tab</kbd> Recipe book</div>
+          <div><kbd>M</kbd> Mute &nbsp; <kbd>Esc</kbd> Pause</div>
+        </div>
+        <div class="keys hidden" id="keysTouch">
+          <div><b class="tk">Left thumb</b> drag anywhere on the lower-left — a joystick appears where you touch</div>
+          <div><b class="tk">Right thumb</b> drag to look around · <b class="tk">tap</b> to use what you are aiming at</div>
+          <div><b class="tk">E button</b> take · add · collect · serve &nbsp; <b class="tk">↩️</b> put down</div>
+          <div><b class="tk">🏃</b> toggle a sprint &nbsp; <b class="tk">🎯</b> track the order in front of you</div>
+          <div><b class="tk">1 2 3</b> take a slot off the mise-en-place rack</div>
+          <div><b class="tk">🧾 / 👨‍🍳</b> open the order tickets and the recipe guide</div>
+        </div>
+      </div>
+      <div class="start-col">
+        <h3>🍽️ Ten signature desserts</h3>
+        <div id="startDishGrid" class="dish-grid"></div>
+        <div class="tip">💡 Tip: several dishes share prep steps. Start a sponge in the oven, then whip cream while it bakes.</div>
+      </div>
+    </div>
+
+    <div class="menu-actions">
+      <button class="btn primary big" id="btnStart">▶ &nbsp;Begin Service</button>
+      <button class="btn ghost" id="btnHowTo">📖 Recipe Book</button>
+    </div>
+    <p class="fineprint">Click to lock the mouse · Press Esc at any time to pause</p>
+  </div>
+</div>
+
+<!-- ============================== PAUSE ============================== -->
+<div id="pauseScreen" class="overlay hidden">
+  <div class="menu-card small">
+    <h2>⏸ Service Paused</h2>
+    <p class="muted">The kitchen is holding its breath.</p>
+    <div class="stat-row">
+      <div class="stat"><span>Day</span><b id="pDay">1</b></div>
+      <div class="stat"><span>Takings</span><b id="pMoney">€0</b></div>
+      <div class="stat"><span>Served</span><b id="pServed">0</b></div>
+      <div class="stat"><span>Reputation</span><b id="pRep">70</b></div>
+    </div>
+    <div class="menu-actions">
+      <button class="btn primary" id="btnResume">▶ Resume</button>
+      <button class="btn ghost" id="btnRestartPause">↺ Restart</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== DAY SUMMARY ============================== -->
+<div id="daySummary" class="overlay hidden">
+  <div class="menu-card">
+    <h2>🌙 <span id="sumDay">1</span> — Service Complete</h2>
+    <div class="summary-grid">
+      <div class="sum"><span>Desserts served</span><b id="sumServed">0</b></div>
+      <div class="sum"><span>Guests lost</span><b id="sumMissed">0</b></div>
+      <div class="sum"><span>Takings</span><b id="sumEarned">€0</b></div>
+      <div class="sum"><span>Reputation bonus</span><b id="sumBonus">€0</b></div>
+    </div>
+    <div class="sum-rep">Reputation &nbsp; <b id="sumRep">★★★★☆ 70/100</b></div>
+    <div id="sumUnlock" class="unlock">—</div>
+    <div class="menu-actions">
+      <button class="btn primary big" id="btnNextDay">☀️ &nbsp;Open for Day <span id="sumNextDay">2</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== GAME OVER ============================== -->
+<div id="gameOver" class="overlay hidden">
+  <div class="menu-card small">
+    <h2>💔 The Critics Have Won</h2>
+    <p class="muted">Your reputation hit rock bottom and Maison Sucre has closed its shutters.</p>
+    <div class="stat-row">
+      <div class="stat"><span>Survived</span><b id="goDay">1</b> days</div>
+      <div class="stat"><span>Takings</span><b id="goMoney">€0</b></div>
+      <div class="stat"><span>Served</span><b id="goServed">0</b></div>
+    </div>
+    <div class="menu-actions">
+      <button class="btn primary" id="btnRestartEnd">↺ Reopen the Pâtisserie</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== RECIPE BOOK ============================== -->
+<div id="bookOverlay" class="overlay hidden">
+  <div class="menu-card book">
+    <div class="book-head">
+      <h2>📖 Le Grand Livre — Recipe Book</h2>
+      <button class="btn ghost small" id="btnCloseBook">✕ Close</button>
+    </div>
+    <p class="muted book-sub">Every dessert lists its appliances in order. A step glows <b>✓</b> as soon as that component exists somewhere in your kitchen.</p>
+    <div id="recipeList"></div>
+  </div>
+</div>
+
+<div id="rotateHint" class="hidden">📱 Landscape plays best — but portrait works fine.</div>
+
+<div id="loader"><div class="loader-inner"><div class="loader-mark">🍰</div><div>Warming the ovens…</div></div></div>
+
+<script type="module" src="js/game.js"></script>
+</body>
+</html>

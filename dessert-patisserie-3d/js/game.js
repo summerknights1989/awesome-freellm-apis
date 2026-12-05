@@ -3,6 +3,7 @@ import { Kitchen, ROOM, COUNTER_Y } from './kitchen.js';
 import { PatronManager } from './patrons.js';
 import { createItemMesh } from './itemMeshes.js';
 import { sound } from './audio.js';
+import { TouchControls, isTouchDevice } from './touch.js';
 import {
   INGREDIENTS, DISHES, DISH_LIST, APPLIANCE_META, RECIPES_BY_APPLIANCE,
   getItemInfo, findMatchingRecipe, canAddIngredient, validIngredientsFor,
@@ -62,6 +63,12 @@ export class Game {
     this.dayServed = 0;
     this.dayMissed = 0;
     this.effects = [];
+
+    this.isTouch = false;
+    this.touch = null;
+    this.promptVerb = 'Use';
+    this.panels = { orders: false, guide: false };
+    this._verbEnabled = null;
   }
 
   // ---------------------------------------------------------------- setup
@@ -69,6 +76,7 @@ export class Game {
     this.initRenderer();
     this.initWorld();
     this.bindInput();
+    this.initTouch();
     this.updateHUD();
     this.hideLoader();
     this.animate = this.animate.bind(this);
@@ -274,12 +282,14 @@ export class Game {
     });
 
     document.addEventListener('pointerlockchange', () => {
+      if (this.isTouch) return;    // never fires meaningfully on mobile
       const locked = document.pointerLockElement === this.renderer.domElement;
       if (!locked && this.state === 'playing') this.pause();
       this.setLockHint(!locked && this.state === 'playing');
     });
 
     this.renderer.domElement.addEventListener('mousedown', (e) => {
+      if (this.isTouch) return;    // touch has its own handlers; don't double-fire
       if (this.state !== 'playing') return;
       if (document.pointerLockElement !== this.renderer.domElement) { this.lockPointer(); return; }
       if (e.button === 0) this.interact();
@@ -320,6 +330,124 @@ export class Game {
     });
   }
 
+  // ---------------------------------------------------------------- touch UI
+  initTouch() {
+    this.isTouch = isTouchDevice();
+    document.body.classList.toggle('touch', this.isTouch);
+    document.body.classList.toggle('no-touch', !this.isTouch);
+
+    const touchUI = $('touchUI');
+    if (touchUI) touchUI.classList.toggle('hidden', !this.isTouch);
+    const hint = $('controlsHint');
+    if (hint && this.isTouch) hint.classList.add('hidden');
+    const mode = $('ctlMode');
+    if (mode) mode.textContent = this.isTouch ? 'touch' : 'keyboard & mouse';
+    const kd = $('keysDesktop'), kt = $('keysTouch');
+    if (kd && kt) { kd.classList.toggle('hidden', this.isTouch); kt.classList.toggle('hidden', !this.isTouch); }
+
+    // stop the page itself from scrolling, rubber-banding or zooming under us
+    const block = (e) => { if (e.cancelable) e.preventDefault(); };
+    document.addEventListener('gesturestart', block);
+    document.addEventListener('gesturechange', block);
+    document.addEventListener('touchmove', (e) => {
+      // let the menus scroll, but never the game viewport
+      if (this.state === 'playing' && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    document.addEventListener('contextmenu', (e) => {
+      if (this.isTouch) e.preventDefault();   // no long-press callout mid-service
+    });
+    // a double-tap on iOS zooms; the viewport meta handles most of it, this is the rest
+    let lastTap = 0;
+    document.addEventListener('touchend', (e) => {
+      const t = Date.now();
+      if (t - lastTap < 330 && e.cancelable) e.preventDefault();
+      lastTap = t;
+    }, { passive: false });
+
+    if (!this.isTouch) return;
+
+    this.touch = new TouchControls({
+      canvas: this.renderer.domElement,
+      ui: {
+        stick: $('stick'),
+        knob: $('knob'),
+        runBtn: $('btnRun'),
+        rackPad: $('rackPad'),
+        actionPad: $('actionPad'),
+      },
+      onLook: (dyaw, dpitch) => {
+        if (this.state !== 'playing') return;
+        this.yaw -= dyaw;
+        this.pitch -= dpitch;
+        this.pitch = Math.max(-1.35, Math.min(1.25, this.pitch));
+      },
+      onTap: () => { if (this.state === 'playing') this.interact(); },
+    });
+    this.touch.attach();
+
+    const press = (id, fn) => {
+      const el = $(id);
+      if (!el) return;
+      // touchstart fires immediately; click would lag ~300 ms on some browsers
+      el.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); fn(e); }, { passive: false });
+      el.addEventListener('click', (e) => { e.stopPropagation(); fn(e); });
+    };
+
+    press('btnAction', () => { if (this.state === 'playing') this.interact(); });
+    press('btnDrop', () => { if (this.state === 'playing') this.discard(); });
+    press('btnTrack', () => { if (this.state === 'playing') this.trackFocusedOrder(); });
+    press('btnRun', () => { this.touch.toggleRunning(); sound.pickup(); });
+    press('btnOrders', () => this.togglePanel('orders'));
+    press('btnGuide', () => this.togglePanel('guide'));
+    for (const btn of document.querySelectorAll('#rackPad .rbtn')) {
+      const slot = Number(btn.dataset.slot);
+      const act = () => {
+        if (this.state !== 'playing') return;
+        const rack = this.stationById['rack'];
+        if (rack) this.takeRackSlot(rack, slot);
+      };
+      btn.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); act(); }, { passive: false });
+      btn.addEventListener('click', (e) => { e.stopPropagation(); act(); });
+    }
+
+    // portrait is playable but cramped — nudge once, then stay out of the way
+    const orient = () => {
+      const rh = $('rotateHint');
+      if (!rh) return;
+      const portrait = window.innerHeight > window.innerWidth;
+      rh.classList.toggle('hidden', !portrait || this.state !== 'playing');
+    };
+    window.addEventListener('resize', orient);
+    window.addEventListener('orientationchange', () => setTimeout(orient, 250));
+    this._orientCheck = orient;
+
+    // panels start closed on a phone so the kitchen is visible
+    this.togglePanel('orders', true);
+  }
+
+  togglePanel(name, forceOpen) {
+    if (!this.isTouch) {
+      // on desktop the panels are always visible; the buttons just flash them
+      return;
+    }
+    const open = forceOpen === undefined ? !this.panels[name] : !!forceOpen;
+    this.panels[name] = open;
+    const panel = name === 'orders' ? $('ordersPanel') : $('guidePanel');
+    const btn = name === 'orders' ? $('btnOrders') : $('btnGuide');
+    if (panel) panel.classList.toggle('open', open);
+    if (btn) btn.classList.toggle('on', open);
+    if (open) {
+      // only one drawer at a time — screen space is precious
+      const other = name === 'orders' ? 'guide' : 'orders';
+      this.panels[other] = false;
+      const op = other === 'orders' ? $('ordersPanel') : $('guidePanel');
+      const ob = other === 'orders' ? $('btnOrders') : $('btnGuide');
+      if (op) op.classList.remove('open');
+      if (ob) ob.classList.remove('on');
+    }
+    sound.place();
+  }
+
   hideLoader() {
     const l = $('loader');
     if (!l) return;
@@ -328,6 +456,7 @@ export class Game {
   }
 
   lockPointer() {
+    if (this.isTouch) return;      // mobile has no pointer lock; drag-to-look instead
     const el = this.renderer.domElement;
     const attempt = () => {
       try {
@@ -343,7 +472,15 @@ export class Game {
 
   setLockHint(on) {
     const el = $('lockHint');
-    if (el) el.classList.toggle('hidden', !on);
+    if (el) el.classList.toggle('hidden', !on || this.isTouch);
+  }
+
+  /** Thumb controls must not float on top of a menu. */
+  setTouchUIVisible(on) {
+    const el = $('touchUI');
+    if (el && this.isTouch) el.classList.toggle('hidden', !on);
+    if (this.touch && !on) this.touch.releaseAll();
+    if (this._orientCheck) this._orientCheck();
   }
 
   // ---------------------------------------------------------------- flow
@@ -354,8 +491,11 @@ export class Game {
     this.state = 'playing';
     this.money = 0; this.day = 1; this.rep = 70;
     this.startDay();
+    this.setTouchUIVisible(true);
     this.lockPointer();
-    this.toast('👨‍🍳 Service begins! Read the orders, cook, and plate.', 'good');
+    this.toast(this.isTouch
+      ? '👨‍🍳 Left thumb to walk, right thumb to look. Tap what you want to use.'
+      : '👨‍🍳 Service begins! Read the orders, cook, and plate.', 'good');
   }
 
   restart() {
@@ -393,11 +533,13 @@ export class Game {
     this.day++;
     this.state = 'playing';
     this.startDay();
+    this.setTouchUIVisible(true);
     this.lockPointer();
   }
 
   endDay() {
     this.state = 'dayend';
+    this.setTouchUIVisible(false);
     document.exitPointerLock && document.exitPointerLock();
     // remaining guests drift away without penalty
     for (const p of this.patrons.patrons) if (p.state === 'waiting' || p.state === 'entering') p.state = 'leaving';
@@ -421,6 +563,7 @@ export class Game {
 
   gameOver() {
     this.state = 'over';
+    this.setTouchUIVisible(false);
     document.exitPointerLock && document.exitPointerLock();
     $('goDay').textContent = this.day;
     $('goMoney').textContent = `€${this.money}`;
@@ -434,6 +577,7 @@ export class Game {
   pause() {
     if (this.state !== 'playing') return;
     this.state = 'paused';
+    this.setTouchUIVisible(false);
     document.exitPointerLock && document.exitPointerLock();
     $('pDay').textContent = this.day;
     $('pMoney').textContent = `€${this.money}`;
@@ -449,6 +593,7 @@ export class Game {
     this.bookOpen = false;
     this.state = 'playing';
     this.setLockHint(false);
+    this.setTouchUIVisible(true);
     this.lockPointer();
   }
 
@@ -459,6 +604,7 @@ export class Game {
     }
     this.bookOpen = !this.bookOpen;
     $('bookOverlay').classList.toggle('hidden', !this.bookOpen);
+    if (this.bookOpen) this.setTouchUIVisible(false); else this.setTouchUIVisible(this.state === 'playing');
     if (this.bookOpen) this.refreshBookChecks();
   }
 
@@ -467,6 +613,7 @@ export class Game {
     this.bookOpenFromMenu = false;
     $('bookOverlay').classList.add('hidden');
     if (this.state === 'menu') $('startScreen').classList.remove('hidden');
+    else this.setTouchUIVisible(this.state === 'playing');
   }
 
   // ---------------------------------------------------------------- player
@@ -487,24 +634,30 @@ export class Game {
     if (this.keys['KeyS'] || this.keys['ArrowDown']) mz -= 1;
     if (this.keys['KeyD'] || this.keys['ArrowRight']) mx += 1;
     if (this.keys['KeyA'] || this.keys['ArrowLeft']) mx -= 1;
-    const len = Math.hypot(mx, mz);
-    const running = this.keys['ShiftLeft'] || this.keys['ShiftRight'];
+    // no key held → fall back to the thumbstick, which is already analogue
+    if (!mx && !mz && this.touch) { mx = this.touch.moveX; mz = this.touch.moveY; }
+    let len = Math.hypot(mx, mz);
+    const running = this.keys['ShiftLeft'] || this.keys['ShiftRight'] || (this.touch && this.touch.running);
     const speed = (running ? RUN : WALK) * (this.held ? 0.94 : 1);
 
     if (len > 0) {
-      mx /= len; mz /= len;
+      // normalise a keyboard diagonal, but keep the stick's partial deflection
+      // so a gentle push walks slowly instead of snapping to full speed
+      if (len > 1) { mx /= len; mz /= len; len = 1; }
       const dir = new THREE.Vector3().addScaledVector(f, mz).addScaledVector(r, mx);
       const nx = this.pos.x + dir.x * speed * dt;
       const nz = this.pos.z + dir.z * speed * dt;
       if (!this.collides(nx, this.pos.z)) this.pos.x = nx;
       if (!this.collides(this.pos.x, nz)) this.pos.z = nz;
-      this.bob += dt * (running ? 13 : 8.6);
+      this.bob += dt * (running ? 13 : 8.6) * (0.55 + 0.45 * Math.min(1, len));
     } else {
       this.bob += dt * 1.6;
     }
 
-    const bobY = Math.sin(this.bob) * (len > 0 ? (running ? 0.055 : 0.035) : 0.008);
-    const bobX = Math.cos(this.bob * 0.5) * (len > 0 ? 0.022 : 0.006);
+    const walking = len > 0;
+    const bobAmp = walking ? (0.35 + 0.65 * Math.min(1, len)) : 0;
+    const bobY = Math.sin(this.bob) * (walking ? (running ? 0.055 : 0.035) * bobAmp : 0.008);
+    const bobX = Math.cos(this.bob * 0.5) * (walking ? 0.022 * bobAmp : 0.006);
     this.camera.position.set(this.pos.x + bobX * 0.4, EYE + bobY, this.pos.z);
     this.camera.rotation.set(0, 0, 0);
     this.camera.rotateY(this.yaw);
@@ -512,9 +665,9 @@ export class Game {
     this.camera.rotateZ(bobX * 0.16);
 
     // held-item sway
-    const targetSway = len > 0 ? Math.sin(this.bob) * 0.02 : Math.sin(this.time * 1.4) * 0.006;
+    const targetSway = walking ? Math.sin(this.bob) * 0.02 : Math.sin(this.time * 1.4) * 0.006;
     this.heldGroup.position.y = -0.30 + targetSway * 0.7;
-    this.heldGroup.position.x = 0.30 + Math.cos(this.bob * 0.5) * (len > 0 ? 0.012 : 0.004);
+    this.heldGroup.position.x = 0.30 + Math.cos(this.bob * 0.5) * (walking ? 0.012 : 0.004);
     this.heldGroup.rotation.z = targetSway * 0.4;
   }
 
@@ -595,23 +748,23 @@ export class Game {
     }
 
     if (st.state === 'done') {
-      return { ok: true, kind: 'collect', text: `Collect ${getItemInfo(st.output).name}`, icon: getItemInfo(st.output).icon };
+      return { ok: true, kind: 'collect', verb: 'Collect', text: `Collect ${getItemInfo(st.output).name}`, icon: getItemInfo(st.output).icon };
     }
     if (st.state === 'running') {
       const meta = APPLIANCE_META[st.id];
-      return { ok: false, kind: 'busy', text: `${meta.gerund}… ${Math.round(st.progress * 100)}%`, icon: meta.icon };
+      return { ok: false, kind: 'busy', verb: meta.gerund.slice(0, 6), text: `${meta.gerund}… ${Math.round(st.progress * 100)}%`, icon: meta.icon };
     }
     // idle — a lever machine needs no ingredients, so it runs even with full hands
     const noInput = (RECIPES_BY_APPLIANCE[st.id] || []).find((r) => r.noInput);
     if (noInput) {
-      return { ok: true, kind: 'start', text: noInput.label || `${APPLIANCE_META[st.id].verb} — no ingredients needed`, icon: getItemInfo(noInput.output).icon };
+      return { ok: true, kind: 'start', verb: APPLIANCE_META[st.id].verb, text: noInput.label || `${APPLIANCE_META[st.id].verb} — no ingredients needed`, icon: getItemInfo(noInput.output).icon };
     }
     if (!held) {
       if (st.contents.length) {
-        return { ok: false, kind: 'peek', text: `${st.contents.map((c) => getItemInfo(c).icon).join(' + ')}  ·  Q to empty`, icon: APPLIANCE_META[st.id].icon };
+        return { ok: false, kind: 'peek', verb: 'Empty', text: `${st.contents.map((c) => getItemInfo(c).icon).join(' + ')}  ·  ${this.isTouch ? 'tap Drop to empty' : 'Q to empty'}`, icon: APPLIANCE_META[st.id].icon };
       }
       const needs = validIngredientsFor(st.id);
-      return { ok: false, kind: 'empty', text: needs.length ? `Accepts ${needs.slice(0, 4).map((n) => getItemInfo(n).icon).join(' ')}${needs.length > 4 ? ' …' : ''}` : 'Ready', icon: APPLIANCE_META[st.id].icon };
+      return { ok: false, kind: 'empty', verb: 'Add', text: needs.length ? `Accepts ${needs.slice(0, 4).map((n) => getItemInfo(n).icon).join(' ')}${needs.length > 4 ? ' …' : ''}` : 'Ready', icon: APPLIANCE_META[st.id].icon };
     }
     if (heldIsDish) {
       return { ok: false, blocked: true, kind: 'nodish', text: 'A finished dessert belongs on the pass', icon: '🚫' };
@@ -620,7 +773,7 @@ export class Game {
       return { ok: false, blocked: true, kind: 'dup', text: `Already added ${getItemInfo(held).name}`, icon: '🚫' };
     }
     if (canAddIngredient(st.id, st.contents, held)) {
-      return { ok: true, kind: 'add', text: `Add ${getItemInfo(held).name}`, icon: getItemInfo(held).icon };
+      return { ok: true, kind: 'add', verb: 'Add', text: `Add ${getItemInfo(held).name}`, icon: getItemInfo(held).icon };
     }
     return { ok: false, blocked: true, kind: 'reject', text: `${APPLIANCE_META[st.id].name} can't use ${getItemInfo(held).name}`, icon: '🚫' };
   }
@@ -632,6 +785,8 @@ export class Game {
     cross.className = 'crosshair';
     if (!this.focus) {
       el.classList.remove('show');
+      this.setPromptVerb('Use', false);
+      if (this.touch) this.touch.setRackVisible(false);
       return;
     }
     el.classList.add('show');
@@ -640,13 +795,15 @@ export class Game {
       if (this.held) {
         $('promptKey').textContent = '';
         $('promptText').textContent = `Hands full — ${info.name}`;
-        sub.textContent = 'Press Q to set down what you are carrying';
+        sub.textContent = this.isTouch ? 'Tap Drop to set down what you are carrying' : 'Press Q to set down what you are carrying';
         cross.classList.add('bad');
+        this.setPromptVerb('Drop', false);
       } else {
         $('promptKey').textContent = 'E';
         $('promptText').textContent = `Take ${info.name}`;
         sub.textContent = this.focus.label;
         cross.classList.add('good');
+        this.setPromptVerb('Take', true);
       }
     } else if (this.focus.type === 'patron') {
       const p = this.focus.patron;
@@ -654,17 +811,20 @@ export class Game {
       if (heldIsDish && this.held === p.dish.id) {
         $('promptKey').textContent = 'E';
         $('promptText').textContent = `Serve ${p.dish.name} to ${p.name}`;
-        sub.textContent = `${Math.ceil(p.patience)}s of patience left · F = recipe`;
+        sub.textContent = `${Math.ceil(p.patience)}s left · ${this.isTouch ? '🎯 = recipe' : 'F = recipe'}`;
         cross.classList.add('good');
+        this.setPromptVerb('Serve', true);
       } else if (heldIsDish) {
         $('promptKey').textContent = '';
         $('promptText').textContent = `${p.name} ordered ${p.dish.icon} ${p.dish.name}`;
         sub.textContent = `You are holding ${getItemInfo(this.held).icon} ${getItemInfo(this.held).name}`;
         cross.classList.add('bad');
+        this.setPromptVerb('Serve', false);
       } else {
         $('promptKey').textContent = 'F';
         $('promptText').textContent = `${p.name} · waiting for ${p.dish.icon} ${p.dish.name}`;
-        sub.textContent = 'Press F to track this order in the guide';
+        sub.textContent = this.isTouch ? 'Tap 🎯 to track this order in the guide' : 'Press F to track this order in the guide';
+        this.setPromptVerb('Track', true);
       }
     } else {
       const st = this.focus.station;
@@ -676,7 +836,22 @@ export class Game {
         ? ' — ' + st.contents.map((c) => getItemInfo(c).icon).join(' ') : '';
       sub.textContent = `${meta.icon} ${st.label}${carried}`;
       cross.classList.add(a.ok ? 'good' : a.blocked ? 'bad' : '');
+      this.setPromptVerb(a.verb || (a.ok ? 'Use' : '—'), a.ok);
     }
+    if (this.touch) {
+      const st = this.focus.type === 'appliance' ? this.focus.station : null;
+      this.touch.setRackVisible(!!(st && st.kind === 'rack'));
+    }
+  }
+
+  setPromptVerb(verb, enabled) {
+    if (this.promptVerb === verb && this._verbEnabled === enabled) return;
+    this.promptVerb = verb;
+    this._verbEnabled = enabled;
+    const lbl = $('btnActionLabel');
+    const btn = $('btnAction');
+    if (lbl) lbl.textContent = verb;
+    if (btn) btn.classList.toggle('ready', !!enabled);
   }
 
   // ---------------------------------------------------------------- interaction
@@ -1102,7 +1277,9 @@ export class Game {
       el.classList.remove('in');
       setTimeout(() => el.remove(), 420);
     }, 3400);
-    while (wrap.children.length > 5) wrap.firstChild.remove();
+    // A phone has room for two transient pills before they reach the play view
+    const cap = this.isTouch ? 2 : 5;
+    while (wrap.children.length > cap) wrap.firstChild.remove();
   }
 
   updateHUD() {
@@ -1174,6 +1351,17 @@ export class Game {
       });
     }
     $('ordersCount').textContent = waiting.length;
+    const badge = $('btnOrdersBadge');
+    if (badge) {
+      badge.textContent = waiting.length;
+      badge.classList.toggle('alert', waiting.length > 0 && waiting.some(
+        (p) => p.state === 'waiting' && p.patience / p.patienceMax < 0.3));
+    }
+    // re-apply drawer state, since updateHUD rebuilds the orders list
+    if (this.isTouch) {
+      const op = $('ordersPanel');
+      if (op) op.classList.toggle('open', this.panels.orders);
+    }
 
     // recipe guide (tracked order)
     const gp = $('guidePanel');

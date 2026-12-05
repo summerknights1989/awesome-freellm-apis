@@ -1,13 +1,15 @@
 {
   "name": "dessert-patisserie-3d",
   "version": "1.0.0",
-  "description": "Maison Sucre \u2014 a first-person 3D HTML5 dessert patisserie & service game built on three.js",
+  "description": "Maison Sucre — a first-person 3D HTML5 dessert patisserie & service game built on three.js",
   "private": true,
   "scripts": {
     "start": "python3 -m http.server 8080 --bind 0.0.0.0",
+    "download": "python3 tools/download-server.py",
     "build": "node tools/build-standalone.mjs",
-    "test": "npm run test:source && npm run test:standalone",
+    "test": "npm run test:source && npm run test:mobile && npm run test:standalone",
     "test:source": "node tools/smoke.mjs && node tools/playthrough.mjs && node tools/service.mjs",
+    "test:mobile": "node tools/mobile.mjs && node tools/layout.mjs",
     "test:standalone": "node tools/build-standalone.mjs && node tools/verify-standalone.mjs && node tools/check-minified.mjs"
   },
   "dependencies": {

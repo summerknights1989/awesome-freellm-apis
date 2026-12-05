@@ -20,15 +20,31 @@
 }
 
 *{box-sizing:border-box;}
-html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#120d10;}
+html,body{
+  margin:0;padding:0;height:100%;overflow:hidden;background:#120d10;
+  /* iOS/Android must not scroll, rubber-band or double-tap-zoom the game */
+  overscroll-behavior:none;
+  touch-action:none;
+  position:fixed;inset:0;width:100%;
+  -webkit-text-size-adjust:100%;
+  -webkit-tap-highlight-color:transparent;
+}
 body{
   font-family:var(--sans);
   color:var(--cream);
   -webkit-font-smoothing:antialiased;
   user-select:none;
+  -webkit-user-select:none;
   cursor:default;
 }
-canvas#scene{position:fixed;inset:0;width:100%;height:100%;display:block;}
+canvas#scene{
+  position:fixed;inset:0;width:100%;height:100%;display:block;
+  touch-action:none;           /* drag = look, never scroll */
+}
+/* the panel-toggle buttons only exist for the drawer UI on small screens */
+.panel-toggle{display:none;}
+body.touch .panel-toggle{display:flex;}
+body.touch #controlsHint{display:none;}
 .hidden{display:none !important;}
 
 /* ---------------- vignette ---------------- */
@@ -314,7 +330,11 @@ canvas#scene{position:fixed;inset:0;width:100%;height:100%;display:block;}
    ========================================================== */
 .overlay{
   position:fixed;inset:0;z-index:20;
-  display:flex;align-items:center;justify-content:center;padding:22px;
+  display:flex;align-items:center;justify-content:center;
+  padding:max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+          max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  -webkit-overflow-scrolling:touch;
+  touch-action:pan-y;          /* menus DO scroll, unlike the game viewport */
   background:radial-gradient(ellipse at 50% 30%, rgba(58,32,28,.72), rgba(14,8,9,.93) 70%);
   backdrop-filter:blur(7px);
   animation:fadeIn .35s ease;
@@ -330,7 +350,8 @@ canvas#scene{position:fixed;inset:0;width:100%;height:100%;display:block;}
   box-shadow:0 40px 100px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,235,205,.14);
   padding:30px 34px 26px;
   animation:cardIn .45s cubic-bezier(.2,.9,.3,1.1);
-  max-height:94vh;overflow-y:auto;
+  max-height:calc(100dvh - 28px);overflow-y:auto;
+  touch-action:pan-y;
 }
 .menu-card::-webkit-scrollbar{width:8px;}
 .menu-card::-webkit-scrollbar-thumb{background:rgba(255,214,138,.28);border-radius:6px;}
@@ -503,4 +524,358 @@ canvas#scene{position:fixed;inset:0;width:100%;height:100%;display:block;}
   .tb-btn{width:40px;padding:0;justify-content:center;}
   #controlsHint{display:none;}
   #prompt{bottom:130px;max-width:92vw;}
+}
+
+/* ==========================================================
+   Touch controls & compact / mobile HUD
+   ========================================================== */
+:root{
+  --sat:env(safe-area-inset-top, 0px);
+  --sab:env(safe-area-inset-bottom, 0px);
+  --sal:env(safe-area-inset-left, 0px);
+  --sar:env(safe-area-inset-right, 0px);
+}
+
+#touchUI{position:absolute;inset:0;pointer-events:none;z-index:6;}
+
+/* ---- floating thumbstick: appears wherever the left thumb lands ---- */
+#stick{
+  position:absolute;left:24px;top:60%;
+  width:132px;height:132px;border-radius:50%;
+  margin:-66px 0 0 -66px;
+  background:radial-gradient(circle at 50% 45%, rgba(255,246,232,.10), rgba(20,13,13,.42));
+  border:2px solid rgba(255,226,180,.20);
+  box-shadow:0 10px 30px rgba(0,0,0,.45), inset 0 0 24px rgba(0,0,0,.35);
+  opacity:0;transform:scale(.82);
+  transition:opacity .16s ease, transform .16s cubic-bezier(.2,.9,.3,1.3);
+  pointer-events:none;                 /* the canvas owns the touch, not the stick */
+  backdrop-filter:blur(3px);
+}
+#stick.active{opacity:1;transform:scale(1);}
+#knob{
+  position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;
+  border-radius:50%;
+  background:linear-gradient(160deg, rgba(255,224,178,.95), rgba(214,164,92,.9));
+  border:1px solid rgba(255,246,232,.55);
+  box-shadow:0 6px 18px rgba(0,0,0,.55), inset 0 2px 0 rgba(255,255,255,.5);
+  will-change:transform;
+}
+#knob::after{
+  content:'';position:absolute;inset:16px;border-radius:50%;
+  background:radial-gradient(circle at 40% 35%, rgba(255,255,255,.55), rgba(255,255,255,0) 70%);
+}
+
+/* ---- right-hand action cluster ---- */
+#actionPad{
+  position:absolute;right:calc(14px + var(--sar));bottom:calc(16px + var(--sab));
+  display:flex;flex-direction:column;align-items:flex-end;gap:9px;
+  pointer-events:none;
+}
+.tside{display:flex;gap:8px;align-items:flex-end;}
+.tbtn{
+  pointer-events:auto;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  border-radius:50%;border:1px solid rgba(255,226,180,.3);
+  background:linear-gradient(165deg, rgba(56,36,34,.9), rgba(28,18,18,.88));
+  color:var(--cream);font-family:var(--sans);
+  box-shadow:0 8px 22px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,235,205,.16);
+  backdrop-filter:blur(8px);
+  cursor:pointer;
+  transition:transform .1s ease, box-shadow .16s ease, border-color .16s, background .16s;
+  -webkit-user-select:none;user-select:none;
+  touch-action:none;
+}
+.tbtn:active{transform:scale(.93);box-shadow:0 3px 10px rgba(0,0,0,.5);}
+.tbtn.sm{width:56px;height:56px;font-size:19px;}
+.tbtn.sm span{font-size:8.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;opacity:.72;}
+.tbtn.big{
+  width:88px;height:88px;font-size:15px;
+  border-color:rgba(255,214,138,.42);
+}
+.tbtn.big b{
+  font-family:var(--sans);font-size:11px;font-weight:900;letter-spacing:1px;
+  opacity:.55;text-transform:uppercase;
+}
+.tbtn.big span{font-size:14px;font-weight:900;letter-spacing:.2px;}
+/* green when the action will actually succeed, dim otherwise */
+.tbtn.big.ready{
+  background:linear-gradient(165deg, rgba(126,217,140,.32), rgba(38,80,50,.85));
+  border-color:rgba(142,240,160,.7);
+  box-shadow:0 8px 26px rgba(0,0,0,.5), 0 0 22px rgba(126,217,140,.35), inset 0 1px 0 rgba(255,255,255,.2);
+}
+.tbtn.big.ready span{color:#d6ffe2;}
+#btnRun.on{
+  background:linear-gradient(165deg, rgba(255,196,107,.34), rgba(120,72,26,.85));
+  border-color:rgba(255,214,138,.75);
+}
+
+/* ---- mise-en-place rack slots, revealed only at the rack ---- */
+#rackPad{
+  position:absolute;right:calc(18px + var(--sar));bottom:calc(150px + var(--sab));
+  display:flex;gap:8px;align-items:center;
+  opacity:0;transform:translateY(12px) scale(.94);
+  transition:opacity .2s ease, transform .2s cubic-bezier(.2,.9,.3,1.3);
+  pointer-events:none;
+}
+#rackPad.show{opacity:1;transform:none;}
+#rackPad .rbtn{
+  pointer-events:auto;
+  width:46px;height:46px;border-radius:14px;
+  border:1px solid rgba(201,162,39,.55);
+  background:linear-gradient(165deg, rgba(60,46,20,.92), rgba(30,22,12,.9));
+  color:var(--gold-bright);font-family:var(--sans);font-size:18px;font-weight:900;
+  box-shadow:0 6px 16px rgba(0,0,0,.45);
+  cursor:pointer;touch-action:none;
+}
+#rackPad .rbtn:active{transform:scale(.92);}
+#rackPad .rack-label{
+  font-size:9px;font-weight:900;letter-spacing:1.2px;text-transform:uppercase;
+  color:rgba(255,233,196,.5);writing-mode:vertical-rl;
+}
+
+/* ---- portrait nudge ---- */
+#rotateHint{
+  position:fixed;left:50%;bottom:calc(96px + var(--sab));transform:translateX(-50%);
+  z-index:7;padding:8px 16px;border-radius:999px;
+  background:rgba(24,16,16,.9);border:1px solid var(--line);
+  font-size:11.5px;font-weight:700;color:rgba(255,246,232,.8);
+  box-shadow:0 8px 22px rgba(0,0,0,.5);pointer-events:none;
+  backdrop-filter:blur(8px);white-space:nowrap;
+}
+
+/* ---- drawers: on touch the side panels slide away until asked for ---- */
+body.touch #ordersPanel,
+body.touch #guidePanel{
+  transition:transform .28s cubic-bezier(.2,.9,.3,1.1), opacity .22s ease;
+  opacity:0;pointer-events:none;
+}
+body.touch #ordersPanel{transform:translateX(calc(100% + 22px));}
+body.touch #guidePanel{transform:translateX(calc(-100% - 22px));}
+body.touch #ordersPanel.open,
+body.touch #guidePanel.open{opacity:1;transform:none;pointer-events:auto;}
+.tb-btn.on{
+  background:linear-gradient(160deg, rgba(255,214,138,.3), rgba(120,84,32,.85));
+  border-color:rgba(255,214,138,.7);
+}
+#btnOrdersBadge{
+  position:absolute;top:-5px;right:-5px;min-width:19px;height:19px;padding:0 5px;
+  border-radius:999px;background:var(--rose);color:#fff;
+  font-size:11px;font-weight:900;display:grid;place-items:center;
+  box-shadow:0 2px 8px rgba(0,0,0,.5);
+}
+#btnOrdersBadge.alert{background:#ff4d4d;animation:badgePulse 1s ease-in-out infinite;}
+@keyframes badgePulse{0%,100%{transform:scale(1);}50%{transform:scale(1.18);}}
+.tb-btn{position:relative;}
+
+/* ==========================================================
+   Compact HUD — scales the whole interface down on small screens
+   ========================================================== */
+@media (max-width:900px), (max-height:560px), ((hover:none) and (pointer:coarse)){
+  #topbar{padding:calc(8px + var(--sat)) calc(10px + var(--sar)) 0 calc(10px + var(--sal));gap:7px;}
+  .tb-chip{padding:5px 10px;font-size:12.5px;gap:5px;border-radius:999px;}
+  .tb-chip.money{min-width:78px;}
+  .tb-chip.clock{min-width:86px;padding-bottom:9px;}
+  #clockBar{left:10px;right:10px;height:3px;bottom:4px;}
+  .tb-ico{font-size:13px;}
+  .stars{font-size:12px;letter-spacing:1px;}
+  .tb-btn{width:36px;height:36px;border-radius:12px;font-size:15px;padding:0;justify-content:center;}
+  .tb-btn span{display:none;}
+
+  #ordersPanel,#guidePanel{
+    width:min(64vw,258px);padding:9px 10px 11px;border-radius:15px;
+  }
+  #ordersPanel{right:calc(10px + var(--sar));top:calc(56px + var(--sat));max-height:42vh;}
+  #guidePanel{left:calc(10px + var(--sal));top:calc(56px + var(--sat));bottom:auto;width:min(66vw,272px);max-height:46vh;overflow-y:auto;}
+  .panel-title{font-size:13.5px;padding-bottom:6px;margin-bottom:7px;}
+  #ordersList{max-height:32vh;gap:5px;}
+  .order-card{padding:6px 8px;gap:8px;border-radius:11px;}
+  .oc-icon{font-size:19px;}
+  .oc-top{font-size:11px;}
+  .oc-bar{height:4px;margin-top:4px;}
+  #guideTitle{font-size:15.5px;margin-bottom:7px;}
+  #guideSteps li{padding:5px 7px;gap:7px;border-radius:9px;}
+  .gs-txt{font-size:10.5px;}
+  .gs-txt b{font-size:11px;}
+  .gs-ap{width:22px;height:22px;font-size:12px;}
+  .gs-idx{width:17px;height:17px;font-size:10px;}
+
+  /* sizing only — WHERE each element sits is decided by the orientation
+     layer at the end of this file, so the cascade has one clear winner */
+  .toast{font-size:11.5px;padding:6px 13px;line-height:1.35;}
+  #heldIcon{width:30px;height:30px;border-radius:10px;font-size:17px;}
+  #heldName{font-size:13px;line-height:1.15;}
+  #heldKind{font-size:8.5px;margin-top:1px;letter-spacing:.5px;}
+  #promptKey{min-width:30px;height:30px;border-radius:10px;font-size:14px;padding:0 8px;}
+  #promptText{font-size:12.5px;}
+  #promptSub{font-size:10px;margin-top:2px;}
+
+  .crosshair{width:28px;height:28px;}
+  #dayBannerText{font-size:clamp(34px,11vw,60px);}
+  #dayBannerMenu{font-size:clamp(16px,5vw,26px);}
+  #vignette{
+    background:radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 52%, rgba(38,18,14,.34) 92%, rgba(24,10,8,.6) 100%);
+  }
+}
+
+/* phones in portrait: give the thumbs even more room */
+@media (max-width:600px){
+  #stick{width:118px;height:118px;margin:-59px 0 0 -59px;}
+  #knob{width:52px;height:52px;margin:-26px 0 0 -26px;}
+  .tbtn.sm{width:50px;height:50px;font-size:17px;}
+  .tbtn.big{width:78px;height:78px;}
+  #actionPad{gap:8px;right:calc(10px + var(--sar));bottom:calc(12px + var(--sab));}
+  #rackPad .rbtn{width:42px;height:42px;font-size:16px;}
+  .menu-card{padding:20px 16px 18px;border-radius:20px;}
+  .brand{gap:12px;}
+  .brand-mark{width:56px;height:56px;font-size:30px;border-radius:17px;}
+  .menu-card h2{font-size:clamp(21px,6.4vw,30px);}
+  .howto{font-size:12.6px;line-height:1.7;padding-left:17px;}
+  .keys{font-size:12px;gap:6px;}
+  .keys kbd{min-width:22px;padding:2px 6px;font-size:10.5px;}
+  .tk{
+    display:inline-block;min-width:22px;padding:2px 8px;margin-right:5px;border-radius:7px;
+    background:linear-gradient(180deg,#f6e3c2,#d8bd92);color:#3a2521;font-weight:900;font-size:10.5px;
+    box-shadow:0 2px 0 #9c7f52;text-align:center;
+  }
+  .btn{font-size:14px;padding:12px 20px;}
+  .btn.big{font-size:16px;padding:14px 28px;}
+  .stat b{font-size:19px;}
+  .sum b{font-size:24px;}
+  #recipeList{grid-template-columns:1fr;}
+  .dish-grid{grid-template-columns:1fr;}
+  .ctl-mode{
+    font-family:var(--sans);font-size:10px;font-weight:900;letter-spacing:.9px;text-transform:uppercase;
+    color:#3a2521;background:linear-gradient(180deg,#ffd88a,#d99a3f);
+    padding:3px 9px;border-radius:999px;margin-left:8px;vertical-align:middle;
+    box-shadow:0 2px 0 #a97f36;
+  }
+}
+@media (min-width:601px){
+  .ctl-mode{
+    font-family:var(--sans);font-size:10.5px;font-weight:900;letter-spacing:.9px;text-transform:uppercase;
+    color:#3a2521;background:linear-gradient(180deg,#ffd88a,#d99a3f);
+    padding:3px 10px;border-radius:999px;margin-left:9px;vertical-align:middle;
+    box-shadow:0 2px 0 #a97f36;
+  }
+}
+
+/* short landscape phones (the common gaming orientation) */
+@media (max-height:480px) and (orientation:landscape){
+  #ordersPanel,#guidePanel{max-height:52vh;}
+  #ordersList{max-height:40vh;}
+  .menu-card{padding:16px 20px;}
+  .start-grid{gap:14px;}
+  .menu-card h3{margin:12px 0 7px;}
+  .brand-mark{width:52px;height:52px;font-size:28px;}
+  #dayBanner{top:40%;}
+}
+
+/* very small screens: hide the least essential chrome entirely */
+@media (max-width:400px){
+  .tb-chip:nth-child(4){display:none;}      /* reputation stars — still on the summary */
+  #guidePanel{display:none;}
+  body.touch #guidePanel.open{display:block;}
+  .tbtn.sm span{display:none;}
+  .tbtn.sm{width:46px;height:46px;}
+}
+
+/* ==========================================================
+   PLACEMENT — the authoritative layer for the touch play HUD.
+   Scoped to body.touch (which the game sets from the real input
+   mode) so a desktop window in a portrait aspect keeps its
+   bottom-centre prompt, and declared last so it wins the cascade
+   over the sizing blocks above.
+
+   The two orientations have genuinely different free space:
+
+   PORTRAIT   the thumbs own the bottom (a band min(250px, 30% of
+     the height) — the left 46% for the stick, the right for the
+     cluster), leaving one tall free column on top: toasts → held
+     pill → prompt → rotate nudge, all centred and stacked.
+   LANDSCAPE  the stick is bottom-left and the cluster bottom-right,
+     so the free rectangle is the full-width top band: prompt left,
+     held pill and rack slots right, toasts stacked under the prompt.
+
+   tools/layout.mjs recomputes every box below from these numbers —
+   at each element's widest and tallest — and fails the build if any
+   two of them can overlap on any of a dozen real device sizes.
+   ========================================================== */
+
+@media (orientation:portrait){
+  /* resting spot before a thumb lands; on touch it re-centres on the finger */
+  body.touch #stick{left:26%;top:calc(100% - 168px);}
+  body.touch #actionPad{right:calc(10px + var(--sar));bottom:calc(14px + var(--sab));}
+  /* stack the cluster into a narrow column so portrait keeps a wide move lane */
+  body.touch .tside{flex-wrap:wrap;justify-content:flex-end;width:120px;}
+  body.touch #rackPad{right:calc(12px + var(--sar));bottom:calc(246px + var(--sab));}
+
+  body.touch #toasts{left:50%;top:calc(48px + var(--sat));transform:translateX(-50%);width:min(88vw,380px);}
+  body.touch #heldCard{
+    left:50%;right:auto;top:calc(122px + var(--sat));bottom:auto;
+    max-width:min(78vw,320px);
+    transform:translate(-50%,14px) scale(.96);transform-origin:bottom center;
+  }
+  body.touch #heldCard.show{transform:translate(-50%,0) scale(1);}
+  body.touch #prompt{
+    left:50%;right:auto;top:calc(186px + var(--sat));bottom:auto;
+    max-width:min(90vw,400px);
+    transform:translate(-50%,14px);
+  }
+  body.touch #prompt.show{transform:translate(-50%,0);}
+  body.touch #rotateHint{left:50%;top:calc(248px + var(--sat));bottom:auto;transform:translateX(-50%);}
+}
+@media (orientation:portrait) and (max-width:600px){
+  body.touch #rackPad{bottom:calc(224px + var(--sab));}
+}
+
+@media (orientation:landscape){
+  body.touch #stick{left:22%;top:calc(100% - 108px);}
+  body.touch #actionPad{right:calc(10px + var(--sar));bottom:calc(12px + var(--sab));gap:8px;}
+  body.touch .tside{gap:8px;}
+  body.touch .tbtn.sm{width:48px;height:48px;font-size:16px;}
+  body.touch .tbtn.big{width:74px;height:74px;}
+  /* the rack slots live under the held pill: the bottom-right is button territory */
+  body.touch #rackPad{right:calc(12px + var(--sar));top:calc(112px + var(--sat));bottom:auto;}
+
+  body.touch #prompt{
+    left:calc(12px + var(--sal));right:auto;top:calc(48px + var(--sat));bottom:auto;
+    max-width:min(46vw,330px);
+    transform:translate(0,14px);transform-origin:top left;
+  }
+  body.touch #prompt.show{transform:translate(0,0);}
+  body.touch #heldCard{
+    left:auto;right:calc(12px + var(--sar));top:calc(48px + var(--sat));bottom:auto;
+    max-width:min(32vw,240px);
+    transform:translate(20px,14px) scale(.96);transform-origin:top right;
+  }
+  body.touch #heldCard.show{transform:translate(0,0) scale(1);}
+  body.touch #toasts{
+    left:calc(12px + var(--sal));top:calc(108px + var(--sat));transform:none;
+    width:auto;max-width:min(46vw,320px);align-items:flex-start;
+  }
+}
+
+/* short landscape: tighten the stack so the toasts clear the joystick band */
+@media (max-height:400px) and (orientation:landscape){
+  body.touch #prompt{top:calc(44px + var(--sat));}
+  body.touch #heldCard{top:calc(44px + var(--sat));}
+  body.touch #toasts{top:calc(104px + var(--sat));max-width:min(42vw,300px);}
+  body.touch .toast{font-size:10px;padding:5px 11px;}
+  body.touch #rackPad{top:calc(106px + var(--sat));}
+  body.touch #actionPad{bottom:calc(10px + var(--sab));}
+}
+
+/* Narrow portrait phones: the rack pad is the widest thing in the right column,
+   and it was squeezing the joystick lane to almost nothing. Shrink it, drop the
+   vertical label, and the lane opens back up. */
+@media (orientation:portrait) and (max-width:400px){
+  body.touch #rackPad{gap:6px;}
+  body.touch #rackPad .rbtn{width:38px;height:38px;font-size:14px;border-radius:12px;}
+  body.touch #rackPad .rack-label{display:none;}
+}
+
+/* Very short screens: a 132px base in a 110px band cannot travel, so shrink it */
+@media (max-height:400px){
+  body.touch #stick{width:100px;height:100px;margin:-50px 0 0 -50px;}
+  body.touch #knob{width:46px;height:46px;margin:-23px 0 0 -23px;}
 }

@@ -36,6 +36,29 @@ Either way, click **Begin Service**.
 The crosshair turns **green** when the action will succeed and **red** when it will not,
 and a pulsing ring on the floor marks whatever you are aiming at.
 
+### On a phone or tablet
+
+The game detects a touch device and swaps the whole control scheme — no pointer lock,
+no keyboard, and the HUD reflows around your thumbs:
+
+| Touch | Action |
+|---|---|
+| **Left thumb**, bottom-left | A joystick appears *where you touch* and follows that thumb — push it part-way to walk, all the way to move at full speed |
+| **Right thumb**, anywhere else | Drag to look around; a short tap with no drag is the same as pressing `E` |
+| **USE** (big button) | Take · add · start · collect · serve — labelled with the real verb, and it glows green only when the action will succeed |
+| **↩️ Drop** | Put down what you are carrying · empty a half-built machine |
+| **🏃 Run** | Latches sprint on and off |
+| **🎯 Track** | Track the order you are looking at in the recipe guide |
+| **1 · 2 · 3** | Take a specific slot off the mise-en-place rack (the pad appears only at the rack) |
+| **📋 / 📖** (top bar) | Slide the order tickets and the recipe book in and out |
+
+Walk and look run **simultaneously on separate fingers**, both are tracked by touch
+identifier, and `touchcancel` releases everything — so a notification swipe or a palm
+never leaves the chef walking into a wall.
+
+Portrait works, but the kitchen is a wide room: a nudge suggests rotating, once, and
+then stays out of the way.
+
 ---
 
 ## 🍽️ The ten desserts
@@ -131,6 +154,7 @@ dessert-patisserie-3d/
 │   ├── itemMeshes.js     procedural 3D models for all 47 ingredients & dishes
 │   ├── patrons.js        stylised guests: walk-in, orders, patience, reactions
 │   ├── recipes.js        ingredients, appliances, recipes, the 10 dishes
+│   ├── touch.js          thumbstick + look-drag controller, multi-touch by identifier
 │   └── audio.js          procedural WebAudio SFX + ambient café waltz
 └── tools/
     ├── build-standalone.mjs     inlines everything into one HTML file
@@ -140,7 +164,10 @@ dessert-patisserie-3d/
     ├── _dom-banner.js           minimal DOM injected before the bundle evaluates
     ├── smoke.mjs                scene build, reachability, recipe-graph audit
     ├── playthrough.mjs          cooks all 10 dishes, service & progression rules
-    └── service.mjs              crosshair raycast coverage + rush-service leak check
+    ├── service.mjs              crosshair raycast coverage + rush-service leak check
+    ├── mobile.mjs               touch input: zones, multi-touch, every button wired
+    ├── layout.mjs               HUD layout audit — parses the CSS, fails on overlap
+    └── download-server.py       serves the single file as a forced download
 ```
 
 ### Run it
@@ -148,6 +175,7 @@ dessert-patisserie-3d/
 ```bash
 npm run build      # → MaisonSucre.html, the entire game in ONE file
 npm start          # or serve the multi-file source on http://0.0.0.0:8080
+npm run download   # serve MaisonSucre.html on :8081 as a forced download
 ```
 
 The **single-file build** is the easy way to play or share: `tools/build-standalone.mjs`
@@ -168,8 +196,8 @@ in any way that matters.
 npm test
 ```
 
-Six headless suites drive the real game code against a stubbed DOM/canvas — three for the
-source, three for the shipped single-file artifact:
+Eight headless suites drive the real game code against a stubbed DOM/canvas — three for the
+source, two for mobile, three for the shipped single-file artifact:
 
 - **`smoke.mjs`** — builds the kitchen, counts geometry, checks every station's output
   anchor, and proves all 12 ingredient jars and all 10 stations are physically reachable
@@ -181,6 +209,23 @@ source, three for the shipped single-file artifact:
   actually lands on each station, each jar and each of the five guest seats, then runs a
   six-guest rush service through the full frame loop and asserts no scene-graph or DOM
   leaks.
+
+for phones and tablets (`npm run test:mobile`):
+
+- **`mobile.mjs`** — drives `TouchControls` directly: the move/look zones, two fingers
+  working at once, tap-versus-drag discrimination, `touchcancel`, and the analogue
+  thumbstick (half a push really is half the speed). Then it boots the whole `Game` with
+  touch forced on and checks that every on-screen button reaches real game code, that the
+  camera clamps instead of flipping, that pointer lock is never requested, that the two
+  drawers stay mutually exclusive — and that the desktop keyboard path still works.
+- **`layout.mjs`** — a headless layout audit. It parses `css/style.css` with a small
+  cascade resolver (specificity, source order, media queries, `calc`/`min`/`vw`/safe-area),
+  reads the joystick geometry out of `js/touch.js` and the toast cap out of `js/game.js`,
+  then computes the worst-case rectangle of every HUD element on **13 real device sizes**
+  (320×568 up to an iPad, both orientations, plus desktop windows) and fails if any two can
+  overlap, if anything falls off screen, or if the button cluster squeezes the joystick
+  lane below usable. It is the reason the prompt, the held-item pill and the toasts can
+  never sit on top of a button you need to press.
 
 and for the built artifact (`npm run test:standalone`):
 
